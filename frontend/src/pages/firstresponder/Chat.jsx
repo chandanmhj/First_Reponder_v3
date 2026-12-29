@@ -31,13 +31,17 @@ export default function Chat() {
   const [activeEmergency, setActiveEmergency] = useState(null);
   const [locatingHospital, setLocatingHospital] = useState(false);
 
+  const [choices, setChoices] = useState([]);
+  const requestId = useRef(0);
   const scrollRef = useRef(null);
   const fileInputRef = useRef(null);
 
   useEffect(() => {
+    let cancelled = false;
     firstResponder
       .history()
       .then((rows) => {
+        if (cancelled || requestId.current) return;
         const chronological = [...rows].reverse();
         const flat = [];
         chronological.forEach((row) => {
@@ -53,11 +57,12 @@ export default function Chat() {
         setMessages(flat);
         const lastAssistant = [...flat].reverse().find((m) => m.role === "assistant");
         if (lastAssistant?.is_emergency) {
-          setActiveEmergency({ scenario: lastAssistant.scenario, step: lastAssistant.step, lastUserMessage: "" });
+          setActiveEmergency({ scenario: lastAssistant.scenario, step: lastAssistant.step, lastUserMessage: chronological.at(-1).message });
         }
       })
       .catch(() => {})
-      .finally(() => setLoaded(true));
+      .finally(() => { if (!cancelled) setLoaded(true); });
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -70,6 +75,9 @@ export default function Chat() {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
 
+    requestId.current++;
+    setChoices([]);
+    setLocatingHospital(false);
     setMessages((prev) => [...prev, { role: "user", text: trimmed }]);
     setInput("");
     const fileToSend = attachedFile;
@@ -100,6 +108,7 @@ export default function Chat() {
         setActiveEmergency(null);
       }
     } catch (err) {
+      setActiveEmergency(null);
       setMessages((prev) => [...prev, { role: "system-error", text: err.message || "Couldn't send that." }]);
     } finally {
       setSending(false);
@@ -107,22 +116,35 @@ export default function Chat() {
   }
 
   async function handleNavigate() {
-    if (!activeEmergency) return;
+    if (sending || locatingHospital) return;
+    if (choices.length) {
+      setChoices([]);
+      return;
+    }
+    const id = ++requestId.current;
     setLocatingHospital(true);
     try {
       const { lat, lng } = await getCurrentPosition();
-      const description = `${scenarioLabel(activeEmergency.scenario)} ${activeEmergency.lastUserMessage}`.trim();
-      const res = await hospitalSelector.nearest(description, lat, lng, 1);
-      const top = res.results?.[0];
-      if (!top) {
-        showToast("Couldn't find a nearby hospital.", "error");
+      if (id !== requestId.current) return;
+      const description = activeEmergency
+        ? `${scenarioLabel(activeEmergency.scenario)} ${activeEmergency.lastUserMessage}`.trim()
+        : messages.findLast(m => m.role === "user")?.text || "emergency";
+      const res = await hospitalSelector.nearest(description, lat, lng, 3);
+      if (id !== requestId.current) return;
+      const options = [...res.results];
+      const closest = res.nearest_emergency;
+      if (closest && !options.some(h => h.name === closest.name && h.lat === closest.lat && h.lng === closest.lng)) {
+        options.push(closest);
+      }
+      if (!options.length) {
+        showToast("No hospital found in the directory.", "error");
         return;
       }
-      window.open(`https://www.google.com/maps/dir/?api=1&destination=${top.lat},${top.lng}`, "_blank");
+      setChoices(options);
     } catch (err) {
-      showToast(err.message || "Couldn't get your location.", "error");
+      if (id === requestId.current) showToast(err.message || "Hospital search failed.", "error");
     } finally {
-      setLocatingHospital(false);
+      if (id === requestId.current) setLocatingHospital(false);
     }
   }
 
@@ -132,9 +154,7 @@ export default function Chat() {
         ref={scrollRef}
         className="flex-1 overflow-y-auto px-4 pt-6"
         style={{
-          paddingBottom: activeEmergency
-            ? `calc(${NAV_H + INPUT_H + 90}px + env(safe-area-inset-bottom, 0px))`
-            : `calc(${NAV_H + INPUT_H}px + env(safe-area-inset-bottom, 0px))`,
+          paddingBottom: `calc(${NAV_H + INPUT_H + 90}px + env(safe-area-inset-bottom, 0px))`,
         }}
       >
         <div className="max-w-lg mx-auto flex flex-col gap-3">
@@ -148,17 +168,31 @@ export default function Chat() {
         </div>
       </div>
 
-      {activeEmergency && (
+      {!messages.at(-1)?.is_handover_summary && (
         <div
           className="fixed left-0 right-0 z-30 px-4 md:pl-28"
           style={{ bottom: `calc(${NAV_H + INPUT_H}px + env(safe-area-inset-bottom, 0px))` }}
         >
+          {choices.length > 0 && (
+            <section aria-label="Hospital options" className="max-w-lg mx-auto max-h-[40dvh] overflow-y-auto bg-slate-950 text-white p-3 text-sm">
+              <p>Directory results · Straight-line distances. Availability is unverified.</p>
+              {!choices.some(h => h.relevance_score > 0) && <p>No matching specialty found.</p>}
+              {choices.map((h, i) => (
+                <a key={i} className="block border-t border-slate-600 py-3" target="_blank" rel="noopener noreferrer"
+                   href={`https://www.google.com/maps/dir/?api=1&destination=${h.lat},${h.lng}`}>
+                  <strong>{h.name} · {h.distance_km} km</strong>
+                  <br />{h.specialties.join(", ") || "Specialty unknown"} · Emergency services {h.emergency === "yes" ? "listed" : "unconfirmed"}
+                  <br /><u>Open directions</u>
+                </a>
+              ))}
+            </section>
+          )}
           <div className="glass-elevated max-w-lg mx-auto flex gap-3 p-3">
             <a href="tel:112" className="btn-alert btn flex-1">
               <PhoneIcon size={18} /> Call 112
             </a>
-            <button className="btn btn-primary flex-1" onClick={handleNavigate} disabled={locatingHospital}>
-              <PinIcon size={18} /> {locatingHospital ? "Locating..." : "Navigate"}
+            <button className="btn btn-primary flex-1" onClick={handleNavigate} disabled={locatingHospital || sending || (!loaded && !messages.length)}>
+              <PinIcon size={18} /> {locatingHospital ? "Locating..." : choices.length ? "Close" : "Navigate"}
             </button>
           </div>
         </div>

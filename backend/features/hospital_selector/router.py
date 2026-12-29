@@ -21,5 +21,8 @@ async def nearest(payload: NearestHospitalRequest, user_id: str = Depends(get_cu
     by First Responder's Navigate to Hospital button, and also exposed
     directly here.
     """
-    results = find_nearest(payload.description, payload.lat, payload.lng, top_n=payload.top_n)
-    return NearestHospitalResponse(results=results)
+    results = find_nearest(payload.description, payload.lat, payload.lng, top_n=None)
+    # Keep a distance-based option visible even when keyword matches are far away.
+    closest = min((r for r in results if r["emergency"] == "yes"),
+                  key=lambda r: r["distance_km"], default=None)
+    return NearestHospitalResponse(results=results[:payload.top_n], nearest_emergency=closest)

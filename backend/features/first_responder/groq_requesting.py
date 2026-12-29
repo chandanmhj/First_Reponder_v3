@@ -22,9 +22,9 @@ from groq import Groq
 from shared.config import get_settings
 
 from .rag import query_knowledge_base
+from .signals import parse_step_tag
 
 THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
-STEP_TAG_RE = re.compile(r"\[STEP:([a-z_]+):(\d+)\]")
 
 SYSTEM_PROMPT = """You are Jeeva, a friendly and calm first aid assistant created by Chandan and team from Sambhram Institute of Technology, Bangalore, now built into the First Responder v2 web app.
 
@@ -110,18 +110,6 @@ def _get_client() -> Groq:
 
 def _strip_think(text: str) -> str:
     return THINK_BLOCK_RE.sub("", text).strip()
-
-
-def parse_step_tag(reply: str) -> tuple[str, str | None, int | None]:
-    """Extracts [STEP:scenario:step_number] from the reply.
-    Returns (clean_reply, scenario, step) or (reply, None, None)."""
-    match = STEP_TAG_RE.search(reply)
-    if match:
-        scenario = match.group(1)
-        step = int(match.group(2))
-        clean_reply = STEP_TAG_RE.sub("", reply).strip()
-        return clean_reply, scenario, step
-    return reply, None, None
 
 
 def get_bot_reply(user_message: str, history: list[dict], image_description: str = "") -> tuple[str, str | None, int | None]:

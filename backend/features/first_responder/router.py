@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, Form, UploadFile
 from shared.session import get_current_user
 
 from . import db
+from .signals import is_arrival_message as _is_arrival_message
 from .groq_requesting import analyze_patient_image, build_paramedic_summary, get_bot_reply
 from .image_processing import read_and_validate_image
 from .media_map import get_media
@@ -10,16 +11,6 @@ from .models import ChatResponse, HistoryEntry
 from .rag import ensure_ready
 
 router = APIRouter(prefix="/first-responder", tags=["first-responder"])
-
-# Ported from the original bot: phrases that mean professional help has
-# arrived, which trigger a paramedic handover summary instead of normal
-# step-by-step guidance, and reset the conversation.
-ARRIVAL_KEYWORDS = [
-    "ambulance arrived", "ambulance is here", "help arrived", "paramedics arrived",
-    "doctor arrived", "rescue arrived", "emergency team arrived", "ambulance reached",
-    "108 arrived", "they arrived", "rescue team is here", "medics arrived",
-]
-
 
 async def startup():
     await db.init_db()
@@ -36,11 +27,6 @@ async def startup():
     except Exception as e:
         print(f"[FIRST RESPONDER STARTUP WARNING] RAG ingestion failed at boot, "
               f"will retry lazily on first request: {e}")
-
-
-def _is_arrival_message(text: str) -> bool:
-    text_lower = text.lower()
-    return any(keyword in text_lower for keyword in ARRIVAL_KEYWORDS)
 
 
 @router.post("/chat", response_model=ChatResponse)
