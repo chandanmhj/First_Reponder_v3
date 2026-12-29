@@ -11,12 +11,13 @@ The vectorizer is fit once over all 1789 hospitals at first use and cached,
 so repeated requests don't re-fit it.
 """
 import math
+import re
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 from .hospitals_data import get_hospitals
-from .specialty_keywords import specialty_text
+from .specialty_keywords import SPECIALTY_KEYWORDS, specialty_text
 
 EARTH_RADIUS_KM = 6371.0
 # Raw TF-IDF cosine similarity typically maxes out around 0.2-0.5 even for a
@@ -65,17 +66,33 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(a))
 
 
-def find_nearest(description: str, lat: float, lng: float, top_n: int = 5) -> list[dict]:
+def _matching_codes(description: str) -> set[str]:
+    """Require whole directory terms. A shared word like 'blood' is insufficient."""
+    text = " " + " ".join(re.findall(r"\w+", description.casefold())) + " "
+    phrases, singles = set(), set()
+    for code, terms in SPECIALTY_KEYWORDS.items():
+        for term in [code, *terms]:
+            if f" {term} " in text:
+                (phrases if " " in term else singles).add(code)
+    return phrases or singles
+
+
+def find_nearest(description: str, lat: float, lng: float, top_n: int | None = 5) -> list[dict]:
     vectorizer, hospital_matrix, hospitals = _get_index()
     query_vec = vectorizer.transform([description])
     relevance_scores = cosine_similarity(query_vec, hospital_matrix).flatten()
 
+    codes = _matching_codes(description)
+    for i, hospital in enumerate(hospitals):
+        if (hospital.get("emergency") == "no" or hospital.get("lat") is None
+                or hospital.get("lon") is None or not codes.intersection(hospital.get("specialties", []))):
+            relevance_scores[i] = 0.0
     max_relevance = float(relevance_scores.max()) if len(relevance_scores) else 0.0
 
     results = []
     for i, h in enumerate(hospitals):
         h_lat, h_lon = h.get("lat"), h.get("lon")
-        if h_lat is None or h_lon is None:
+        if h.get("emergency") == "no" or h_lat is None or h_lon is None:
             continue
 
         distance_km = haversine_km(lat, lng, h_lat, h_lon)
@@ -99,7 +116,7 @@ def find_nearest(description: str, lat: float, lng: float, top_n: int = 5) -> li
             "operator_type": h.get("operator_type"),
             "phone": h.get("phone") or None,
             "distance_km": round(distance_km, 2),
-            "relevance_score": round(relevance, 4),  # raw cosine similarity, for transparency
+            "relevance_score": round(relevance, 4),  # cosine similarity after whole-term filtering
             "combined_score": round(combined, 4),
         })
 
