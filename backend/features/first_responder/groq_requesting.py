@@ -39,7 +39,11 @@ CALL REMINDERS
   line, exactly "{reminder}" unless the user already reports calling or help is coming.
 - Never say you made a call, confirmed dispatch or know when help will arrive.
 - A reminder is not proof anyone called. For the same incident do not repeat it,
-  ask again whether they called, or switch to a different number on routine updates.
+  or switch to a different number on routine updates.
+- Never ask whether anyone called, whether the call connected or whether help is on
+  the way. Never request a call confirmation, even in the first response.
+- Include the next applicable first-aid action or essential patient question in
+  the SAME reply as the reminder. Continue without waiting for a call update.
   Treat repeated call wording in handbook entries as the same reminder.
 - If a later entry combines calling with another action, focus on the remaining action.
   Do not make an already addressed reminder a separate step.
@@ -140,7 +144,11 @@ def get_bot_reply(user_message: str, history: list[dict], image_description: str
 
     raw_reply = _strip_think(response.choices[0].message.content.strip())
     reply, scenario, step = parse_step_tag(raw_reply)
-    return remove_duplicate(reply, suppress), scenario, step
+    cleaned = remove_duplicate(reply, suppress)
+    if not cleaned:
+        # A call-status question alone is not an actionable handbook step.
+        return "What is happening with the person right now?", None, None
+    return cleaned, scenario, step
 
 
 def analyze_patient_image(image_data_url: str) -> str:

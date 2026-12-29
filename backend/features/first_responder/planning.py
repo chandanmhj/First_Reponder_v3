@@ -13,6 +13,16 @@ _CALL = re.compile(
     r"(?:please )?(?:call|dial|ring) (?:112|108|(?:an |the )?ambulance|emergency services)"
     r"(?: (?:now|immediately|right away|for an ambulance))?[.!]*", re.I,
 )
+# Strip only standalone requests for confirmation, never patient questions or
+# instructions about a failed call. Preserve any other sentence on the line.
+_CALL_CHECK = re.compile(
+    r"(?:^|(?<=[.!?] ))[ \t]*(?:[-*] )?(?:\*\*)?"
+    r"(?:(?:have you|has (?:someone|anyone)) (?:already )?(?:called|dialed|dialled)"
+    r"|did (?:you|someone|anyone) (?:already )?(?:call|dial)"
+    r"|(?:please )?(?:confirm|let me know) (?:that |once |when |if )?you(?:'ve| have)? called)"
+    r" (?:112|108|(?:an |the )?ambulance|emergency services)(?: yet)?[?!.]+(?:\*\*)?(?=\s|$)",
+    re.I | re.M,
+)
 _CONFIRMED = re.compile(
     r"(?:(?:i|we)(?: have|'ve)? )?(?:already )?called (?:108|112|(?:an |the )?ambulance|emergency services)"
     r"|(?:the )?ambulance is (?:on the way|coming)|(?:help|ambulance) is on its way", re.I,
@@ -42,11 +52,11 @@ def turn_plan(message, history, previous, has_image=False):
     )
     # A yes/no answer can signal a change in condition. Leave escalation intact.
     suppress = follow and text.lower().rstrip(".!?") != "yes" and (confirmed or reminded)
-    status = "No recent standalone reminder detected. Check the conversation before prompting."
+    status = "No recent standalone reminder detected. Use the conversation only. Never ask for call status."
     if reminded:
         status = "A call reminder was already shown. Do not repeat it for this incident."
     if confirmed:
-        status = "User reported calling or help on the way. Check for updates or a new case before relying on that."
+        status = "User reported calling or help on the way. Continue without requesting confirmation."
     scenario, step = previous
     entries = _PROTOCOLS.get(scenario, [])
     if not any(entry["step"] == step for entry in entries):
@@ -62,6 +72,7 @@ def turn_plan(message, history, previous, has_image=False):
 
 
 def remove_duplicate(reply, suppress):
+    reply = _CALL_CHECK.sub("", reply).strip()
     if not suppress:
         return reply
     lines = [line for line in reply.splitlines() if not _CALL.fullmatch(_plain(line))]

@@ -43,3 +43,14 @@ class Planning(TestCase):
 
     def test_reset(self):
         self.assertFalse(turn_plan("next", [], (None, None))[2])
+
+    def test_no_confirmation_required(self):
+        for suppress in (True, False):
+            for check in ("Have you called 112?", "Did you call an ambulance?",
+                          "Please confirm once you've called 108.", "Has anyone called emergency services?"):
+                self.assertEqual(remove_duplicate(check + " Next action.", suppress), "Next action.")
+                self.assertEqual(remove_duplicate("Next action. " + check, suppress), "Next action.")
+        self.assertEqual(remove_duplicate("Call 112 now. Have you called 112?", False), REMINDER)
+        self.assertEqual(remove_duplicate("Did you call 112?", False), "")
+        for text in ("Is the person responding?", "Did you call 112 and get disconnected?"):
+            self.assertEqual(remove_duplicate(text, True), text)
