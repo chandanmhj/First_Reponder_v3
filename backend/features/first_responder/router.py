@@ -66,8 +66,13 @@ async def chat(
         data_url = await read_and_validate_image(image)
         image_description = analyze_patient_image(data_url)
 
-    history = await db.get_recent_messages(user_id)
-    reply, scenario, step = get_bot_reply(message, history, image_description)
+    rows = await db.get_history(user_id, limit=db.MAX_HISTORY_TURNS)
+    history = []
+    previous = (rows[0]["scenario"], rows[0]["step"]) if rows else (None, None)
+    for row in reversed(rows):
+        history.append({"role": "user", "content": row["message"]})
+        history.append({"role": "assistant", "content": row["reply"]})
+    reply, scenario, step = get_bot_reply(message, history, image_description, previous=previous)
 
     media_url, media_type = (None, None)
     if scenario and step:
