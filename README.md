@@ -1,5 +1,7 @@
 <h1 align="center">First Responder</h1>
 
+Explore an emergency guidance assistant with first aid scenarios and nutrition tracking in one interface.
+
 <p align="center">
   Step-by-step emergency guidance, grounded in published first aid and BCLS guidelines. Built as my final-year engineering project.
 </p>
